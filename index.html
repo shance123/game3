@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>声音特性实验室-终极拯救版</title>
+    <style>
+        :root { --accent: #ff9500; --bg: #1c1c1e; --card: #2c2c2e; }
+        body { background: var(--bg); color: white; font-family: -apple-system, sans-serif; margin: 0; padding: 10px; display: flex; flex-direction: column; align-items: center; -webkit-user-select: none; }
+        
+        /* 启动遮罩：苹果解锁必杀技 */
+        #mask { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        #start-btn { padding: 20px 40px; font-size: 22px; background: var(--accent); color: white; border: none; border-radius: 50px; font-weight: bold; box-shadow: 0 0 30px var(--accent); }
+
+        .container { width: 100%; max-width: 600px; display: flex; flex-direction: column; gap: 15px; }
+        .visual-panel { background: #000; border-radius: 15px; border: 1px solid #444; height: 160px; position: relative; overflow: hidden; }
+        canvas { width: 100%; height: 100%; }
+        .stats { position: absolute; bottom: 8px; left: 10px; font-family: monospace; color: var(--accent); font-size: 12px; }
+
+        .card { background: var(--card); padding: 15px; border-radius: 15px; border: 1px solid #3d3d3f; }
+        .label { font-size: 13px; color: var(--accent); font-weight: bold; margin-bottom: 10px; display: block; }
+
+        /* 8键钢琴：含Fa，调窄适配手机 */
+        .piano { display: flex; gap: 4px; width: 100%; height: 140px; }
+        .key { flex: 1; background: white; border-radius: 0 0 5px 5px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 10px; color: #333; font-weight: bold; font-size: 12px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        .key:active { background: #ffcc00; transform: translateY(4px); }
+
+        .fader-wrap { display: flex; align-items: center; gap: 10px; }
+        input[type=range] { flex: 1; height: 30px; accent-color: var(--accent); }
+
+        .t-btn-group { display: flex; gap: 5px; }
+        .t-btn { flex: 1; padding: 10px; background: #3a3a3c; color: white; border: none; border-radius: 8px; font-size: 12px; }
+        .t-btn.active { background: var(--accent); font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div id="mask">
+        <button id="start-btn" onclick="rescueAudio()">点此进入实验室 (开启声音)</button>
+        <p style="color:#666; margin-top:15px; font-size:12px;">提示：请确保手机未处于静音模式</p>
+    </div>
+
+    <div class="container">
+        <h2 style="text-align:center; color:var(--accent); margin:10px 0;">声音特性实验室</h2>
+
+        <div class="visual-panel">
+            <canvas id="osc"></canvas>
+            <div class="stats">频率: <span id="f-val">--</span> Hz | 振幅: <span id="v-val">0.5</span></div>
+        </div>
+
+        <div class="card">
+            <span class="label">1. 音调 (Pitch) - 完整音阶</span>
+            <div class="piano">
+                <div class="key" onmousedown="play(261.6)" ontouchstart="play(261.6)">Do</div>
+                <div class="key" onmousedown="play(293.7)" ontouchstart="play(293.7)">Re</div>
+                <div class="key" onmousedown="play(329.6)" ontouchstart="play(329.6)">Mi</div>
+                <div class="key" onmousedown="play(349.2)" ontouchstart="play(349.2)">Fa</div>
+                <div class="key" onmousedown="play(392.0)" ontouchstart="play(392.0)">Sol</div>
+                <div class="key" onmousedown="play(440.0)" ontouchstart="play(440.0)">La</div>
+                <div class="key" onmousedown="play(493.9)" ontouchstart="play(493.9)">Si</div>
+                <div class="key" onmousedown="play(523.3)" ontouchstart="play(523.3)" style="background:#ffcc00">Do2</div>
+            </div>
+        </div>
+
+        <div class="card">
+            <span class="label">2. 响度 (Loudness)</span>
+            <div class="fader-wrap">
+                <span>弱</span><input type="range" id="vol" min="0" max="1" step="0.1" value="0.5" oninput="document.getElementById('v-val').innerText=this.value"><span>强</span>
+            </div>
+        </div>
+
+        <div class="card">
+            <span class="label">3. 音色 (Timbre)</span>
+            <div class="t-btn-group">
+                <button class="t-btn active" id="sine" onclick="setW('sine')">正弦波</button>
+                <button class="t-btn" id="square" onclick="setW('square')">方波</button>
+                <button class="t-btn" id="sawtooth" onclick="setW('sawtooth')">锯齿波</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let audioCtx, analyser, canvas, ctx, dataArray;
+        let waveType = 'sine';
+
+        // 【核心救命函数】：必须通过这个按钮点击来唤醒整个音频引擎
+        function rescueAudio() {
+            // 1. 创建上下文
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            
+            // 2. 立即播放一个极短的“解锁音”
+            let osc = audioCtx.createOscillator();
+            let gain = audioCtx.createGain();
+            gain.gain.value = 0.001; // 极小声但必须有
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(0);
+            osc.stop(0.1);
+
+            // 3. 初始化绘图
+            analyser = audioCtx.createAnalyser();
+            canvas = document.getElementById('osc');
+            ctx = canvas.getContext('2d');
+            analyser.fftSize = 1024;
+            dataArray = new Uint8Array(analyser.frequencyBinCount);
+            
+            // 4. 隐藏遮罩
+            document.getElementById('mask').style.display = 'none';
+            draw();
+            
+            // 5. iOS 强制 resume
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function setW(t) {
+            waveType = t;
+            document.querySelectorAll('.t-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById(t).classList.add('active');
+        }
+
+        function play(f) {
+            if (!audioCtx) return;
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            document.getElementById('f-val').innerText = Math.round(f);
+
+            let osc = audioCtx.createOscillator();
+            let g = audioCtx.createGain();
+            osc.type = waveType;
+            osc.frequency.setValueAtTime(f, audioCtx.currentTime);
+            g.gain.setValueAtTime(document.getElementById('vol').value, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6);
+            osc.connect(g); g.connect(analyser); analyser.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.6);
+        }
+
+        function draw() {
+            requestAnimationFrame(draw);
+            analyser.getByteTimeDomainData(dataArray);
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.lineWidth = 3; ctx.strokeStyle = '#ff9500'; ctx.beginPath();
+            let slice = canvas.width / dataArray.length;
+            let x = 0;
+            for(let i=0; i<dataArray.length; i++) {
+                let v = dataArray[i]/128.0; let y = v * canvas.height/2;
+                if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+                x += slice;
+            }
+            ctx.stroke();
+        }
+    </script>
+</body>
+</html>
